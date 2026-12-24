@@ -377,7 +377,7 @@ class HumanToHPrimeMapper:
         position_by_name: Mapping[str, np.ndarray],
         quaternion_xyzw_by_name: Mapping[str, np.ndarray],
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Map one global SOMA pose to ordered 14-link H-prime targets."""
+        """Map one pose or a time series of poses to ordered 14-link H-prime targets."""
         missing = [
             name
             for name in H_PRIME_LINK_NAMES
@@ -396,8 +396,13 @@ class HumanToHPrimeMapper:
             )
             for name in H_PRIME_LINK_NAMES
         }
+        shape = position[self.root_name].shape
+        if len(shape) not in (1, 2) or shape[-1] != 3:
+            raise ValueError("Expected XYZ or T x XYZ per joint")
         for name, value in position.items():
-            if value.shape != (3,) or not np.isfinite(value).all():
+            if quaternion[name].shape != (*shape[:-1], 4):
+                raise ValueError(f"Invalid quaternion shape for {name!r}")
+            if value.shape != shape or not np.isfinite(value).all():
                 raise ValueError(f"Invalid global position for {name!r}")
 
         scaled_position: dict[str, np.ndarray] = {}
@@ -466,8 +471,8 @@ class HumanToHPrimeMapper:
                         quaternion[parent], aligned_local
                     )
 
-        output_position = np.empty((len(H_PRIME_LINK_NAMES), 3), dtype=np.float32)
-        output_quaternion = np.empty((len(H_PRIME_LINK_NAMES), 4), dtype=np.float32)
+        output_position = np.empty((*shape[:-1], len(H_PRIME_LINK_NAMES), 3), dtype=np.float32)
+        output_quaternion = np.empty((*shape[:-1], len(H_PRIME_LINK_NAMES), 4), dtype=np.float32)
         for index, name in enumerate(H_PRIME_LINK_NAMES):
             target_quaternion = _normalize_quaternion_xyzw(
                 _quat_mul_xyzw(quaternion[name], self.offset_quaternion[name]),
@@ -476,8 +481,8 @@ class HumanToHPrimeMapper:
             target_position = scaled_position[name] + _quat_rotate_xyzw(
                 target_quaternion, self.offset_position[name]
             )
-            output_position[index] = target_position
-            output_quaternion[index] = target_quaternion
+            output_position[..., index, :] = target_position
+            output_quaternion[..., index, :] = target_quaternion
         return output_position, output_quaternion
 
     def map_axis_frame(

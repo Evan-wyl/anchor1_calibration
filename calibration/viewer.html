@@ -1,0 +1,95 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>H′ · Motion comparison</title>
+<style>
+*{box-sizing:border-box}
+body{background:#0b121b;color:#e1edf9;font:15px system-ui;margin:3vw auto;padding:0 3vw;max-width:1280px}
+header,footer,nav{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between} h1{font-size:24px;letter-spacing:-.6px}small,p,output{color:#a0b6cf}
+main{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}
+section{border:1px solid #28374b;background:linear-gradient(#172536,#101924);border-radius:14px;min-width:0;padding:16px}
+b{font-size:17px}canvas{display:block;width:100%;height:clamp(260px,52vh,590px);cursor:grab;touch-action:none}
+pre,output{font:13px/1.7 monospace;margin:0;white-space:pre-wrap}
+select,button{background:#233349;color:inherit;border:0;border-radius:7px;padding:9px;cursor:pointer}
+button{background:#73e7cc;color:#0d2929;font-weight:bold;width:76px}
+input{accent-color:#73e7cc}input[type=range]{flex:1}p{font-size:13px}
+@media(max-width:720px){main{grid-template-columns:1fr}canvas{height:34vh}}
+</style>
+<header><h1>Motion comparison</h1><nav><select id="joint" aria-label="Joint"></select>
+<label><input type="checkbox" id="axes" checked> Local axes</label><small id="meta"></small></nav></header>
+<main>
+<section><b></b><canvas></canvas><pre></pre></section>
+<section><b></b><canvas></canvas><pre></pre></section>
+</main>
+<footer><button id="play">Play</button><input type="range" min="0" value="0" id="time" aria-label="Frame">
+<output></output><select id="speed" aria-label="Speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option></select> ×</footer>
+<p>Drag to orbit · Scroll to zoom · Cameras follow each pelvis in XY · Grid 0.25 m · Gold rings mark the five tracking points</p>
+<p>World XYZ in metres · Quaternion XYZW · Local axes <span style="color:#ff7373">X</span> / <span style="color:#81ee98">Y</span> / <span style="color:#72adff">Z</span> · Source and target use different joint frames</p>
+<script>
+const data=__DATA__;
+const $=s=>document.querySelector(s), time=$('#time'), joint=$('#joint'), play=$('#play');
+const count=data.frames[0].length, colors=['#70c6ff','#73e7cc'];
+let yaw=1.65, pitch=.23, zoom=1, playing=false, start=0;
+time.max=count-1;
+data.names.forEach(n=>joint.add(new Option(n)));
+$('#meta').textContent=data.fps+' Hz · '+data.mode;
+function draw(){
+  const t=+time.value, selected=joint.selectedIndex;
+  $('output').textContent=(t+1)+' / '+count+'  ·  '+(t/data.fps).toFixed(2)+' s';
+  document.querySelectorAll('section').forEach((panel,k)=>{
+    const p=data.frames[k*2][t], q=data.frames[k*2+1][t], color=colors[k];
+    const title=panel.querySelector('b');
+    title.textContent=data.labels[k]; title.style.color=color;
+    const fmt=v=>v.map(x=>x.toFixed(4)).join('  ');
+    panel.querySelector('pre').textContent='XYZ   '+fmt(p[selected])+'\nXYZW  '+fmt(q[selected]);
+    const canvas=panel.querySelector('canvas'), ctx=canvas.getContext('2d');
+    const w=canvas.clientWidth,h=canvas.clientHeight,scale=Math.min(w,h)*zoom/2.15;
+    canvas.width=w*devicePixelRatio;canvas.height=h*devicePixelRatio;
+    ctx.scale(devicePixelRatio,devicePixelRatio);ctx.lineCap='round';
+    function project([x,y,z]){
+      x-=p[0][0]; y-=p[0][1];
+      return [w/2+scale*(x*Math.sin(yaw)+y*Math.cos(yaw)),
+        h/2+scale*((x*Math.cos(yaw)-y*Math.sin(yaw))*Math.sin(pitch)-(z-.86)*Math.cos(pitch))];
+    }
+    function line(a,b,c,r){
+      ctx.strokeStyle=c;ctx.lineWidth=r;ctx.beginPath();ctx.moveTo(...project(a));ctx.lineTo(...project(b));ctx.stroke();
+    }
+    const X=Math.round(p[0][0]*4)/4,Y=Math.round(p[0][1]*4)/4;
+    for(let i=-4;i<=4;i+=.25){
+      line([X+i,Y-4,0],[X+i,Y+4,0],'#293e52',1);
+      line([X-4,Y+i,0],[X+4,Y+i,0],'#293e52',1);
+    }
+    data.parents.forEach((j,i)=>{if(j>=0)line(p[i],p[j],color,4)});
+    p.forEach((a,i)=>{
+      ctx.beginPath();ctx.arc(...project(a),4,0,7);ctx.fillStyle='#ecf6ff';ctx.fill();
+      if([0,4,7,10,13].includes(i)||i===selected){
+        ctx.beginPath();ctx.arc(...project(a),i===selected?11:8,0,7);
+        ctx.strokeStyle=i===selected?'white':'#ffca72';ctx.lineWidth=2;ctx.stroke();
+      }
+      if(!$('#axes').checked)return;
+      const [x,y,z,w]=q[i];
+      const axes=[[1-2*(y*y+z*z),2*(x*y+w*z),2*(x*z-w*y)],
+                  [2*(x*y-w*z),1-2*(x*x+z*z),2*(y*z+w*x)],
+                  [2*(x*z+w*y),2*(y*z-w*x),1-2*(x*x+y*y)]];
+      axes.forEach((v,j)=>line(a,a.map((n,l)=>n+v[l]*(i===selected ? .16 : .075)),['#ff7373','#81ee98','#72adff'][j],2));
+    });
+  });
+}
+function tick(now){
+  if(!playing)return;
+  time.value=Math.floor((now-start)*data.fps*+$('#speed').value/1000)%count;
+  draw();requestAnimationFrame(tick);
+}
+function sync(){start=performance.now()-1000*time.value/data.fps/$('#speed').value;draw()}
+play.onclick=()=>{playing=!playing;play.textContent=playing?'Pause':'Play';if(playing){sync();requestAnimationFrame(tick)}};
+document.oninput=sync;window.onresize=draw;
+document.querySelectorAll('canvas').forEach(c=>{
+  c.onpointerdown=e=>c.setPointerCapture(e.pointerId);
+  c.onpointermove=e=>{if(c.hasPointerCapture(e.pointerId)){
+    yaw+=e.movementX*.01;pitch=Math.max(-1.5,Math.min(1.5,pitch+e.movementY*.01));draw()
+  }};
+  c.onwheel=e=>{e.preventDefault();zoom=Math.max(.3,Math.min(4,zoom*Math.exp(-e.deltaY*.001)));draw()};
+});
+draw();
+</script>

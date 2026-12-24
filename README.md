@@ -30,10 +30,50 @@ Choose the output format to match the downstream mapper.
 
 Both formats support offline calibration. Use the upstream Anchor tools for live operator capture.
 
+## Map a single SMPL clip to Cartesian targets
+
+Use one fixed skeleton for calibration and mapping. The examples use G1. To switch robots, change the robot profile at calibration time and pass the resulting JSON to the same mapper and viewer.
+
+```bash
+python3 -m pip install -r requirements-motion.txt
+python3 fetch_smpl.py
+python3 calibrate.py --smpl assets/human/smpl_rest_joints_24.npz --robot robots/unitree_g1.json --output outputs/smpl_to_unitree_g1.json
+python3 map_smpl.py --config outputs/smpl_to_unitree_g1.json --input private/walk.pkl --positions stored --output-dir outputs/sonic_stored --preview
+python3 map_smpl.py --config outputs/smpl_to_unitree_g1.json --input private/walk.pkl --positions fk --output-dir outputs/sonic_fk --preview
+python3 map_smpl.py --config outputs/smpl_to_unitree_g1.json --input private/Walking_3_stageii.npz --positions fk --output-dir outputs/amass_fk --preview
+```
+
+[Anchor's release assets](https://huggingface.co/ArchonRobotics/anchor) supply the rest skeleton. The download helper checks the archive and skeleton SHA-256 values against Anchor's pinned hashes. If you have the archive, use `python3 fetch_smpl.py --archive private/anchor_assets.tar.gz`. If you already have the NPZ, place it at the path above or use the same path for `calibrate.py --smpl` and `map_smpl.py --rest`. The scaler records a digest of the rest coordinates. Keep source data and any private robot profiles under the ignored `private/` folder. Only open trusted pickle files.
+
+| Position mode | Source | Computation |
+| --- | --- | --- |
+| A · `fk` | SONIC or AMASS-X-G | Accumulate local rotations and rotate each fixed rest offset by its parent's world rotation. |
+| B · `stored` | SONIC smpl_filtered | Reuse `smpl_joints` and accumulate rotations. Check the untranslated pelvis and sample up to eight frames for compatible bone offsets. |
+| `auto` (default) | Either | Use B if the SONIC clip contains joints, otherwise A. Incompatible stored data raises an error. |
+
+Both paths use the first 22 SMPL-family joints through the wrists. The shared mapper consumes 14 of these joints. Rotations are local axis-angle vectors in radians and translations are in meters. The input adapters preserve the frame rate and frame count.
+
+- SONIC pickle uses `pose_aa`, `transl`, and `fps`. The root orientation and translated rest pelvis rotate from Y-up to Z-up about X by +90 degrees. Stored offsets from the pelvis are already Z-up. Fields prefixed with `original_` belong to a different time base.
+- AMASS-X-G NPZ uses `root_orient`, `pose_body` (or the first 66 columns of `poses`), `trans`, and `mocap_frame_rate` or `mocap_framerate`. The root rotation and translation are already Z-up. The pelvis is `trans + rest_joints_m[0]`. The fixed skeleton ignores subject-specific `betas`, hand and face articulation. Foot heights may differ from a subject-specific reconstruction. No floor correction or foot locking is applied.
+
+Each run saves the original stem with a `.pkl` extension and refuses to overwrite existing files. Open the optional sibling HTML file locally to compare human and target skeletons. Drag to orbit, scroll to zoom, scrub the timeline and select a joint to inspect world poses. The camera follows each pelvis in XY for display only. The HTML embeds the clip, so keep it private when the motion is private.
+
+```python
+import joblib
+
+clip = joblib.load("outputs/sonic_stored/walk.pkl")
+indices = [0, 4, 7, 10, 13]  # pelvis, left/right wrist, left/right ankle
+ref_pos = clip["global_translation"][:, indices]
+ref_rot = clip["global_rotation"][:, indices]
+```
+
+The dictionary contains `fps`, `global_translation` (float32, T × 14 × 3, world XYZ in meters, Z-up), `global_rotation` (float32, T × 14 × 4, world XYZW with continuous signs), `body_names`, `robot_type`, `source_type` and `scale_mode`. Positions include Anchor's root scaling. The output stops at H′. Training environments can apply relocation, heading alignment and tracking errors separately. No IK is run.
+
 ## Choose a human skeleton
 
 Select one input per run. Joint names, bone lengths, local axes, and the world coordinate transform must match the motion data you plan to process.
 
+- `--smpl` reads a fixed 24-joint rest NPZ and uses the lowest foot or toe as the ground reference.
 - `--pico` reads a saved PICO skeleton. The lowest point among the feet and toes defines the ground reference for pelvis height.
 - `--pns` reads a 59-joint Axis/PNS BVH hierarchy and uses Anchor’s ground reference of 78 mm below the lower foot joint.
 - `--soma` reads a BVH file with SOMA joint names and **a T-pose in the first frame**. Use standard line-oriented BVH with positions in centimeters and angles in degrees. The reader applies rotations in the order declared by `CHANNELS`. The lowest foot or available `ToeBase` joint defines the ground plane. For each body, the calibration computes the rotation offset by multiplying the inverse of the human joint’s global rest rotation by the corresponding robot body rotation.

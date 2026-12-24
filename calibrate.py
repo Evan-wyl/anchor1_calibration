@@ -46,6 +46,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--robot", type=Path, default=ROOT / "robots/unitree_g1.json")
     source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--smpl", type=Path, help="SMPL rest skeleton NPZ")
     source.add_argument("--pico", type=Path, help="PICO JSON with source_skeleton")
     source.add_argument("--pns", type=Path, help="Axis/PNS 59-joint BVH")
     source.add_argument("--soma", type=Path, help="SOMA BVH with a T-pose first frame")
@@ -53,11 +54,14 @@ def main():
     parser.add_argument("--format", choices=["warp", "anchor"], default="warp")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if args.output.resolve() in (args.robot.resolve(), (args.pico or args.pns or args.soma).resolve()):
+    if args.output.resolve() in (args.robot.resolve(), (args.smpl or args.pico or args.pns or args.soma).resolve()):
         parser.error("Output must differ from robot and human inputs")
     try:
         robot = RobotProfile.load(args.robot)
-        if args.pico:
+        if args.smpl:
+            from calibration.smpl import calibrate_smpl, load_rest
+            config = calibrate_smpl(load_rest(args.smpl), robot)
+        elif args.pico:
             config = calibrate_pico(args.pico, robot)
         elif args.pns:
             config = generate_v6_scaler_config(
