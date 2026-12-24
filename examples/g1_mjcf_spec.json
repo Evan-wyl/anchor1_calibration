@@ -1,0 +1,30 @@
+{
+  "robot_type": "unitree_g1",
+  "body_mapping": {
+    "Hips": "pelvis",
+    "Chest": "torso_link",
+    "LeftArm": "left_shoulder_roll_link",
+    "LeftForeArm": "left_elbow_link",
+    "LeftHand": "left_wrist_yaw_link",
+    "RightArm": "right_shoulder_roll_link",
+    "RightForeArm": "right_elbow_link",
+    "RightHand": "right_wrist_yaw_link",
+    "LeftLeg": "left_hip_roll_link",
+    "LeftShin": "left_knee_link",
+    "LeftFoot": "left_ankle_roll_link",
+    "RightLeg": "right_hip_roll_link",
+    "RightShin": "right_knee_link",
+    "RightFoot": "right_ankle_roll_link"
+  },
+  "fixed_anchor_joints": [
+    "LeftArm",
+    "RightArm"
+  ],
+  "floor_z_m": 0.0,
+  "joint_positions": {
+    "left_shoulder_roll_joint": 1.57079632679,
+    "right_shoulder_roll_joint": -1.57079632679,
+    "left_elbow_joint": 1.57079632679,
+    "right_elbow_joint": 1.57079632679
+  }
+}
